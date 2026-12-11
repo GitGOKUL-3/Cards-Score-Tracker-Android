@@ -3,9 +3,22 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // Enforce strict user-scoped data isolation
-    // Allows full access to games, rounds, and metadata only if authenticated user owns the document path
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    match /users/{userId} {
+      // Helper function verifying that the requesting client is authenticated and owns the user document path
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      // Allow owner full read and write access to their user document and sub-collections
+      allow read, write: if isOwner();
+
+      match /games/{gameId} {
+        allow read, write: if isOwner();
+
+        match /rounds/{roundId} {
+          allow read, write: if isOwner();
+        }
+      }
     }
 
     // Default deny rule for any unstructured collections

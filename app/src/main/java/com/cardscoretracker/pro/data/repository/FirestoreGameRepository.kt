@@ -42,7 +42,8 @@ class FirestoreGameRepository(
      * Path: `users/{userId}/games`
      */
     private fun getGamesCollection(): CollectionReference {
-        val uid = auth.currentUser?.uid ?: "anonymous_user"
+        val uid = auth.currentUser?.uid
+            ?: throw IllegalStateException("User must be authenticated to perform Firestore operations")
         return firestore.collection(COLLECTION_USERS)
             .document(uid)
             .collection(SUBCOLLECTION_GAMES)
