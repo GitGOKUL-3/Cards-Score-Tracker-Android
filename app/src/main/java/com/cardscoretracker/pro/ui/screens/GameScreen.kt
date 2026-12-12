@@ -100,6 +100,7 @@ fun GameScreen(
                 Button(
                     onClick = {
                         showExitDialog = false
+                        viewModel.exitCurrentGame()
                         onBack()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)

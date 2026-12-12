@@ -41,7 +41,9 @@ fun PlayerSetupScreen(
     var playerNames by remember { mutableStateOf(listOf("", "")) }
     var errorMessage by remember { mutableStateOf("") }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
     val savedNames by viewModel.savedPlayerNames.collectAsStateWithLifecycle()
+    val savedActiveGame by viewModel.savedActiveGame.collectAsStateWithLifecycle()
     val isDarkTheme by viewModel.isDarkTheme.collectAsStateWithLifecycle()
 
     val textColor    = if (isDarkTheme) White else IndigoText
@@ -333,6 +335,149 @@ fun PlayerSetupScreen(
                     }
                 }
             )
+        }
+
+        // Resume Active Game AlertDialogs
+        savedActiveGame?.let { savedGame ->
+            if (!showDiscardConfirm) {
+                // Primary Resume Pop-up
+                AlertDialog(
+                    onDismissRequest = { /* Keep non-dismissible on outside tap */ },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            tint = VibrantOrange
+                        )
+                    },
+                    title = {
+                        Text(
+                            text = "Resume Unfinished Game?",
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDarkTheme) White else IndigoText
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val emoji = when (savedGame.gameMode) {
+                                    GameMode.MODE_240 -> "🟥"
+                                    GameMode.MODE_7S  -> "🟦"
+                                    GameMode.MODE_5S  -> "🟩"
+                                }
+                                Text(
+                                    text = "$emoji ${savedGame.gameMode.displayName}",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDarkTheme) White else IndigoText
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = VibrantOrange.copy(alpha = 0.2f)
+                                ) {
+                                    Text(
+                                        text = "Round ${savedGame.currentRound}",
+                                        color = VibrantOrange,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = if (isDarkTheme) White.copy(alpha = 0.1f) else LightCardBorder)
+                            savedGame.players.forEach { player ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = player.name,
+                                        color = if (isDarkTheme) LightGray else IndigoSoft,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = "${player.totalScore} pts",
+                                        color = if (isDarkTheme) White else IndigoText,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                viewModel.resumeSavedGame()
+                                onGameStarted()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = VibrantOrange)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Resume", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        OutlinedButton(
+                            onClick = { showDiscardConfirm = true },
+                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.6f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed)
+                        ) {
+                            Text("Discard", fontWeight = FontWeight.SemiBold)
+                        }
+                    },
+                    containerColor = if (isDarkTheme) DarkCard else LightCard
+                )
+            } else {
+                // Discard Confirmation Pop-up
+                AlertDialog(
+                    onDismissRequest = { showDiscardConfirm = false },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = ErrorRed
+                        )
+                    },
+                    title = {
+                        Text(
+                            text = "Discard Saved Game?",
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDarkTheme) White else IndigoText
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "This will permanently erase your unfinished match progress. This action cannot be undone.",
+                            color = if (isDarkTheme) LightGray else IndigoSoft
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                viewModel.discardSavedGame()
+                                showDiscardConfirm = false
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                        ) {
+                            Text("Yes, Discard", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        OutlinedButton(
+                            onClick = { showDiscardConfirm = false },
+                            border = BorderStroke(1.dp, if (isDarkTheme) White.copy(alpha = 0.3f) else LightInputBorder)
+                        ) {
+                            Text("Keep Game", color = if (isDarkTheme) White else IndigoText)
+                        }
+                    },
+                    containerColor = if (isDarkTheme) DarkCard else LightCard
+                )
+            }
         }
     }
 }

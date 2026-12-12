@@ -3,6 +3,8 @@ package com.cardscoretracker.pro.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.cardscoretracker.pro.data.ActiveGameRepository
+import com.cardscoretracker.pro.data.GameWithRoundsAndScores
 import com.cardscoretracker.pro.data.PlayerNameRepository
 import com.cardscoretracker.pro.data.ThemePreferences
 import com.cardscoretracker.pro.data.mapper.toGameWithRoundsAndScores
@@ -19,8 +21,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import java.util.Date
 
+@Serializable
 data class GameState(
     val currentGameId: String = "",
     val gameMode: GameMode = GameMode.MODE_240,
@@ -36,6 +40,7 @@ data class GameState(
     val showLoserDialog: Boolean = false
 )
 
+@Serializable
 data class RoundRecord(
     val roundNumber: Int = 0,
     val scores: Map<String, Int> = emptyMap(), // playerName -> score for this round
@@ -49,6 +54,10 @@ class GameViewModel @JvmOverloads constructor(
 
     private val _gameState = MutableStateFlow(GameState())
     val gameState: StateFlow<GameState> = _gameState.asStateFlow()
+
+    // Saved active game state for resume feature
+    private val _savedActiveGame = MutableStateFlow<GameState?>(null)
+    val savedActiveGame: StateFlow<GameState?> = _savedActiveGame.asStateFlow()
 
     // Previously used player names for autocomplete suggestions
     private val _savedPlayerNames = MutableStateFlow<List<String>>(emptyList())
@@ -68,12 +77,41 @@ class GameViewModel @JvmOverloads constructor(
 
     init {
         _savedPlayerNames.value = PlayerNameRepository.getSavedNames(application)
+        _savedActiveGame.value = ActiveGameRepository.loadActiveGame(application)
     }
 
     fun toggleTheme() {
         val newValue = !_isDarkTheme.value
         _isDarkTheme.value = newValue
         ThemePreferences.setDarkTheme(getApplication(), newValue)
+    }
+
+    private fun persistActiveGameState(state: GameState = _gameState.value) {
+        if (state.isGameOver || state.players.isEmpty()) {
+            ActiveGameRepository.clearActiveGame(getApplication())
+            _savedActiveGame.value = null
+        } else {
+            ActiveGameRepository.saveActiveGame(getApplication(), state)
+        }
+    }
+
+    // ─── Active Game Management ──────────────────────────────────────────────
+
+    fun resumeSavedGame() {
+        val saved = _savedActiveGame.value ?: return
+        _gameState.value = saved
+        _savedActiveGame.value = null
+    }
+
+    fun discardSavedGame() {
+        ActiveGameRepository.clearActiveGame(getApplication())
+        _savedActiveGame.value = null
+    }
+
+    fun exitCurrentGame() {
+        ActiveGameRepository.clearActiveGame(getApplication())
+        _savedActiveGame.value = null
+        _gameState.value = GameState()
     }
 
     // ─── Setup ───────────────────────────────────────────────────────────────
@@ -88,7 +126,7 @@ class GameViewModel @JvmOverloads constructor(
             GameMode.MODE_240 -> 0
         }
 
-        _gameState.value = GameState(
+        val newGameState = GameState(
             currentGameId = "",
             gameMode = mode,
             players = players,
@@ -96,6 +134,9 @@ class GameViewModel @JvmOverloads constructor(
             totalRounds = totalRounds,
             roundInputs = players.associate { it.id to "" }
         )
+        _gameState.value = newGameState
+        _savedActiveGame.value = null
+        persistActiveGameState(newGameState)
 
         // Asynchronously initialize the game in Firestore
         viewModelScope.launch {
@@ -106,7 +147,9 @@ class GameViewModel @JvmOverloads constructor(
                 createdAt = Date()
             )
             val gameId = repository.createGame(initialGame)
-            _gameState.value = _gameState.value.copy(currentGameId = gameId)
+            val updatedState = _gameState.value.copy(currentGameId = gameId)
+            _gameState.value = updatedState
+            persistActiveGameState(updatedState)
         }
     }
 
@@ -114,9 +157,11 @@ class GameViewModel @JvmOverloads constructor(
 
     fun updateRoundInput(playerId: Int, value: String) {
         val current = _gameState.value
-        _gameState.value = current.copy(
+        val updated = current.copy(
             roundInputs = current.roundInputs + (playerId to value)
         )
+        _gameState.value = updated
+        persistActiveGameState(updated)
     }
 
     // ─── Chance (240 Mode only) ───────────────────────────────────────────────
@@ -130,10 +175,12 @@ class GameViewModel @JvmOverloads constructor(
         if (current.chanceUsedThisRound.contains(playerId)) return
 
         // Mark chance used this round and auto-set score input to "20"
-        _gameState.value = current.copy(
+        val updated = current.copy(
             chanceUsedThisRound = current.chanceUsedThisRound + playerId,
             roundInputs = current.roundInputs + (playerId to "20")
         )
+        _gameState.value = updated
+        persistActiveGameState(updated)
     }
 
     /**
@@ -141,10 +188,12 @@ class GameViewModel @JvmOverloads constructor(
      */
     fun cancelChance(playerId: Int) {
         val current = _gameState.value
-        _gameState.value = current.copy(
+        val updated = current.copy(
             chanceUsedThisRound = current.chanceUsedThisRound - playerId,
             roundInputs = current.roundInputs + (playerId to "")
         )
+        _gameState.value = updated
+        persistActiveGameState(updated)
     }
 
     /**
@@ -152,10 +201,12 @@ class GameViewModel @JvmOverloads constructor(
      */
     fun resetCurrentRoundData() {
         val current = _gameState.value
-        _gameState.value = current.copy(
+        val updated = current.copy(
             roundInputs = current.players.associate { it.id to "" },
             chanceUsedThisRound = emptySet()
         )
+        _gameState.value = updated
+        persistActiveGameState(updated)
     }
 
     // ─── Submit Round ─────────────────────────────────────────────────────────
@@ -241,15 +292,18 @@ class GameViewModel @JvmOverloads constructor(
                         showLoserDialog = true
                     )
                     _gameState.value = newState
+                    persistActiveGameState(newState)
                     saveGameOver(newState)
                 } else {
-                    _gameState.value = current.copy(
+                    val newState = current.copy(
                         players = updatedPlayers,
                         currentRound = roundNumber + 1,
                         roundInputs = updatedPlayers.associate { it.id to "" },
                         chanceUsedThisRound = emptySet(),
                         roundHistory = newHistory
                     )
+                    _gameState.value = newState
+                    persistActiveGameState(newState)
                 }
             }
             GameMode.MODE_7S, GameMode.MODE_5S -> {
@@ -271,15 +325,18 @@ class GameViewModel @JvmOverloads constructor(
                         showLoserDialog = true
                     )
                     _gameState.value = newState
+                    persistActiveGameState(newState)
                     saveGameOver(newState)
                 } else {
-                    _gameState.value = current.copy(
+                    val newState = current.copy(
                         players = updatedPlayers,
                         currentRound = roundNumber + 1,
                         roundInputs = updatedPlayers.associate { it.id to "" },
                         chanceUsedThisRound = emptySet(),
                         roundHistory = newHistory
                     )
+                    _gameState.value = newState
+                    persistActiveGameState(newState)
                 }
             }
         }
@@ -294,10 +351,14 @@ class GameViewModel @JvmOverloads constructor(
 
     fun dismissLoserDialog() {
         _gameState.value = _gameState.value.copy(showLoserDialog = false)
+        ActiveGameRepository.clearActiveGame(getApplication())
+        _savedActiveGame.value = null
     }
 
     fun resetGame() {
         _gameState.value = GameState()
+        ActiveGameRepository.clearActiveGame(getApplication())
+        _savedActiveGame.value = null
     }
 
     // ─── Persistence ──────────────────────────────────────────────────────────
@@ -362,7 +423,7 @@ class GameViewModel @JvmOverloads constructor(
         return repository.getGameWithDetails(gameId)
     }
 
-    suspend fun getGameWithDetails(gameId: Long): com.cardscoretracker.pro.data.GameWithRoundsAndScores? {
+    suspend fun getGameWithDetails(gameId: Long): GameWithRoundsAndScores? {
         val game = repository.getGameWithDetails(gameId.toString())
         return game?.toGameWithRoundsAndScores()
     }
