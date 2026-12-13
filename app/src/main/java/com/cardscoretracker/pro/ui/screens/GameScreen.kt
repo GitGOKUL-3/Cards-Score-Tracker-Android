@@ -18,10 +18,12 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -514,6 +516,51 @@ private fun PlayerScoreCard(
         else          -> if (isDarkTheme) DarkCard.copy(alpha = 0.85f) else LightCard
     }
 
+    // Dealer name breathing glow animation
+    val glowTransition = rememberInfiniteTransition(label = "dealer_glow")
+    val dealerGlowAlpha by glowTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dealer_glow_alpha"
+    )
+
+    val glowColor = if (isDarkTheme) WarningAmber else VibrantOrange
+
+    val nameModifier = if (isDealer) {
+        Modifier.drawBehind {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        glowColor.copy(alpha = dealerGlowAlpha * 0.5f),
+                        glowColor.copy(alpha = dealerGlowAlpha * 0.15f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = size.maxDimension * 0.85f
+                )
+            )
+        }
+    } else Modifier
+
+    val nameStyle = MaterialTheme.typography.titleMedium.copy(
+        shadow = if (isDealer) {
+            Shadow(
+                color = glowColor.copy(alpha = dealerGlowAlpha),
+                blurRadius = 14f
+            )
+        } else null
+    )
+
+    val nameColor = if (isDealer) {
+        if (isDarkTheme) Color(0xFFFFC107) else Color(0xFFE65100)
+    } else {
+        if (isDarkTheme) White else IndigoText
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -548,30 +595,13 @@ private fun PlayerScoreCard(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        // Player name + dealer badge
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = player.name,
-                                color = if (isDarkTheme) White else IndigoText,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            if (isDealer) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = if (isDarkTheme) VibrantOrange.copy(alpha = 0.25f) else VibrantOrange.copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = "♠",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = VibrantOrange,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            text = player.name,
+                            color = nameColor,
+                            fontWeight = FontWeight.Bold,
+                            style = nameStyle,
+                            modifier = nameModifier
+                        )
                         if (gameMode == GameMode.MODE_240) {
                             Text(
                                 text = "Chances: ${player.chances}/3",
