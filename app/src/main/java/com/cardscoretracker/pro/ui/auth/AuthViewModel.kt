@@ -169,8 +169,7 @@ open class AuthViewModel @JvmOverloads constructor(
                 .onFailure { error ->
                     _isResettingPassword.value = false
                     onError(error.localizedMessage ?: "Failed to send password reset email")
-                }
-        }
+                }        }
     }
 
     fun clearError() {

@@ -601,7 +601,30 @@ private fun PlayerScoreCard(
                             fontWeight = FontWeight.Bold,
                             style = nameStyle,
                             modifier = nameModifier
-                        )
+                        )                        // Player name + dealer badge
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = player.name,
+                                color = if (isDarkTheme) White else IndigoText,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            if (isDealer) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = if (isDarkTheme) VibrantOrange.copy(alpha = 0.25f) else VibrantOrange.copy(alpha = 0.15f)
+                                ) {
+                                    Text(
+                                        text = "♠",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = VibrantOrange,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                         if (gameMode == GameMode.MODE_240) {
                             Text(
                                 text = "Chances: ${player.chances}/3",
