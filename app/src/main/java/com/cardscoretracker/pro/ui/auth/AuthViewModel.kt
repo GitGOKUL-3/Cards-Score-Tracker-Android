@@ -2,6 +2,7 @@ package com.cardscoretracker.pro.ui.auth
 
 import android.app.Application
 import android.content.Context
+import android.util.Patterns
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -33,6 +34,9 @@ open class AuthViewModel @JvmOverloads constructor(
         repository.currentUser?.let { AuthState.LoggedIn(it) } ?: AuthState.LoggedOut
     )
     val authState: StateFlow<AuthState> = _authState.asStateFlow()
+
+    private val _isResettingPassword = MutableStateFlow(false)
+    val isResettingPassword: StateFlow<Boolean> = _isResettingPassword.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -138,6 +142,34 @@ open class AuthViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             repository.logout()
             _authState.value = AuthState.LoggedOut
+        }
+    }
+
+    fun sendPasswordResetEmail(
+        email: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val trimmed = email.trim()
+        if (trimmed.isBlank()) {
+            onError("Please enter your email address")
+            return
+        }
+        if (!Patterns.EMAIL_ADDRESS.matcher(trimmed).matches()) {
+            onError("Please enter a valid email address")
+            return
+        }
+        _isResettingPassword.value = true
+        viewModelScope.launch {
+            repository.sendPasswordResetEmail(trimmed)
+                .onSuccess {
+                    _isResettingPassword.value = false
+                    onSuccess()
+                }
+                .onFailure { error ->
+                    _isResettingPassword.value = false
+                    onError(error.localizedMessage ?: "Failed to send password reset email")
+                }
         }
     }
 
